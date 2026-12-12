@@ -7,6 +7,7 @@
 
 ## 2026-12-13
 
+- ★**(mac · main) v0.10.3 공개 ✅ — 전 채널** — 태그 `v0.10.3` = `3c3ffcb` · release run **49006994766 전 12 job success** · 자산 15 · brew 탭 `9b4b219` · apt/dnf linux-repo 49007400324 ✓ · **choco 2종 push ✓(검수 대기)** · **winget #504704·#504705 OPEN** · 0-a(mac) gate rc=0 · verify 12/1 → 실패 1 = 설치본 인스턴스가 피어 행으로 섞임 · 설치본 내리고 재실행 13/13 · 4,084,064B · 탑재 = 수신 알림 수정 3건 · 관찰 = cask 스타일 지적 3건(BREW-STYLE). [journal](journal/2026-12-13.md) §7
 - ★**(mac · main) v0.10.3 릴리스 진행 중(태그 전)** — CI `f51c8dd` 49004825027 ✓ · 게시 = 전 채널(choco 0.10.1·beepd 1.1.0 검수 통과 확인 · 열린 winget PR 0 → 스위치는 태그 직전) · 버전 0.10.3(미커밋) · 0-a = gate rc=0 · verify 진행 중. [journal](journal/2026-12-13.md) §7
 - **(mac · main) 마감 정리** — 코드 4커밋(`c8c930a`·`c868aab`·`59d1e8f`·`ee98612`) · CLAUDE.md 현 단계 12-13 기준 · CI `e606db4` ✓(이후 실행은 push 뒤 확인) · 남은 = NOTIFY-1(mac 육안 · Windows 반영·실기 · Linux 실기 · 릴리스 여부). [journal](journal/2026-12-13.md) §6
 - ★**(mac · main) 원격 경로 알림 = 신뢰 기준(사용자 결정) + mac 설치본 반영** — `ee98612` 지문 대조 = 로컬과 동일 · 핀 = 내용 숨김 무음 토스트 · 미검증 = Badge(ADR-0010 §3-3 개정 · `AlertDecision::silent`) · `install-local.sh`로 mac 설치본 교체(md5 → cc9c6c92e0d9 · 신원·서버 그대로) · 남은 = 육안 확인 · Windows 반영 · Linux 실기. [journal](journal/2026-12-13.md) §5
