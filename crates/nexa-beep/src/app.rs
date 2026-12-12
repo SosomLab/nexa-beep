@@ -15286,7 +15286,8 @@ impl App {
         // 클릭 왕복(08-15 — 알림 클릭 = 해당 대화): 토큰(=키)을 OS에 실어 보내고
         // 되돌아오면 이 맵으로만 해석한다(OS에는 불투명 — 봉투 원리).
         self.notify_targets.insert(key.to_string(), target);
-        let sound_on = self.settings.get("notify.sound") == "on";
+        // 소리 = 설정 on ∧ 판정이 무음이 아님(원격 경로의 핀 상대 = 무음 · 12-13).
+        let sound_on = self.settings.get("notify.sound") == "on" && !decision.silent;
         let mut body_s = body.to_string();
         if decision.demoted.is_some() {
             body_s.push(' ');
@@ -29407,10 +29408,16 @@ mod tests {
             decide_alert(inp(alert_remote(PathClass::Remote, true))).level,
             AlertLevel::Toast
         );
+        // 남의 기기 — 지문 대조 상대는 원격이어도 로컬과 같다(12-13 ADR-0010 §3-3 개정) · 미검증은 Badge.
         assert_eq!(
             decide_alert(inp(alert_remote(PathClass::Remote, false))).level,
-            AlertLevel::Badge
+            AlertLevel::Toast
         );
+        let unverified = AlertInput {
+            trust: TrustLevel::Unverified,
+            ..inp(true)
+        };
+        assert_eq!(decide_alert(unverified).level, AlertLevel::Badge);
     }
 
     /// CONF-FSYNC — 저장된 상한 안의 발급은 저장을 부르지 않고, 넘으면 새 상한을 예약한다.

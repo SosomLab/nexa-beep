@@ -44,6 +44,8 @@ pub struct AlertDecision {
     pub hide_preview: bool,
     /// 요청보다 내려갔다면 그 사유(표시용 · 조용히 버리지 않는다).
     pub demoted: Option<SuppressReason>,
+    /// 소리 없이 띄운다(설정 `notify.sound`와 무관) — 원격 경로의 핀(TOFU) 상대(12-13).
+    pub silent: bool,
 }
 
 fn one_down(l: AlertLevel) -> AlertLevel {
@@ -59,25 +61,30 @@ fn one_down(l: AlertLevel) -> AlertLevel {
 pub fn decide_alert(i: AlertInput) -> AlertDecision {
     use AlertLevel::{Alarm, Badge, Toast};
     use SuppressReason as S;
+    // ★ 원격 경로(12-13 사용자 결정 — ADR-0010 §3-3 개정): 종전엔 등급·신뢰 무관 Badge라 서버(릴레이)·
+    //   인터넷으로 이어진 상대의 메시지는 OS 알림이 한 번도 뜨지 않았다. 원격의 위협은 "모르는 키"인데, 모르는
+    //   원격 인바운드는 이미 요청 대기(FR-S-25)에서 사람이 거른다. 그래서 **신뢰가 선 상대는 경로로 깎지 않는다**:
+    //   지문 대조 = 로컬과 동일 · 핀 = 로컬과 같은 강도(내용 숨김)이되 **소리 없음** · 미검증 = 종전대로 Badge.
+    let silent = i.remote && i.trust == TrustLevel::Pinned;
     let (mut level, mut demoted, hide_preview) = match (i.importance, i.remote, i.trust) {
-        // 원격 경로 — 등급 무관 Badge(위협 모델이 다르다). Normal은 원래 Badge라 강등 아님.
-        (Importance::Normal, true, _) => (Badge, None, false),
-        (_, true, _) => (Badge, Some(S::Remote), false),
+        // 원격 × 미검증 — 등급 무관 Badge. Normal은 원래 Badge라 강등 아님.
+        (Importance::Normal, true, TrustLevel::Unverified) => (Badge, None, false),
+        (_, true, TrustLevel::Unverified) => (Badge, Some(S::Remote), false),
         // Normal — 표는 Badge. normal_toast(기본 on)면 검증·핀 상대만 Toast(핀은 내용 숨김).
-        (Importance::Normal, false, TrustLevel::FingerprintVerified) => {
+        (Importance::Normal, _, TrustLevel::FingerprintVerified) => {
             (if i.normal_toast { Toast } else { Badge }, None, false)
         }
-        (Importance::Normal, false, TrustLevel::Pinned) => {
+        (Importance::Normal, _, TrustLevel::Pinned) => {
             (if i.normal_toast { Toast } else { Badge }, None, true)
         }
         (Importance::Normal, false, TrustLevel::Unverified) => (Badge, None, false),
         // Notice
-        (Importance::Notice, false, TrustLevel::FingerprintVerified) => (Toast, None, false),
-        (Importance::Notice, false, TrustLevel::Pinned) => (Toast, None, true),
+        (Importance::Notice, _, TrustLevel::FingerprintVerified) => (Toast, None, false),
+        (Importance::Notice, _, TrustLevel::Pinned) => (Toast, None, true),
         (Importance::Notice, false, TrustLevel::Unverified) => (Badge, Some(S::Untrusted), false),
         // Urgent — 소리(Alarm)는 SAS 대조 상대만.
-        (Importance::Urgent, false, TrustLevel::FingerprintVerified) => (Alarm, None, false),
-        (Importance::Urgent, false, TrustLevel::Pinned) => (Toast, Some(S::Untrusted), true),
+        (Importance::Urgent, _, TrustLevel::FingerprintVerified) => (Alarm, None, false),
+        (Importance::Urgent, _, TrustLevel::Pinned) => (Toast, Some(S::Untrusted), true),
         (Importance::Urgent, false, TrustLevel::Unverified) => (Badge, Some(S::Untrusted), false),
     };
     if i.importance == Importance::Urgent {
@@ -105,6 +112,7 @@ pub fn decide_alert(i: AlertInput) -> AlertDecision {
         level,
         hide_preview,
         demoted,
+        silent,
     }
 }
 
@@ -156,19 +164,38 @@ mod tests {
     }
 
     #[test]
-    fn remote_path_is_badge_regardless_of_trust() {
-        let r = AlertInput {
-            remote: true,
-            ..inp(Importance::Urgent, TrustLevel::FingerprintVerified)
+    fn remote_path_follows_trust_not_path() {
+        use Importance::{Normal, Notice, Urgent};
+        use TrustLevel::{FingerprintVerified as Fv, Pinned, Unverified};
+        let r = |i, t| {
+            decide_alert(AlertInput {
+                remote: true,
+                ..inp(i, t)
+            })
         };
-        let d = decide_alert(r);
-        assert_eq!((d.level, d.demoted), (Badge, Some(SuppressReason::Remote)));
-        // Normal 원격은 원래 Badge — 강등 표시 없음.
-        let n = AlertInput {
-            remote: true,
-            ..inp(Importance::Normal, TrustLevel::FingerprintVerified)
-        };
-        assert_eq!(decide_alert(n).demoted, None);
+        // 지문 대조 = 로컬과 동일(소리 포함).
+        for i in [Normal, Notice, Urgent] {
+            assert_eq!(r(i, Fv), decide_alert(inp(i, Fv)));
+        }
+        assert_eq!(r(Urgent, Fv).level, Alarm);
+        // 핀 = 로컬과 같은 강도 · 내용 숨김 · 소리 없음.
+        for i in [Normal, Notice, Urgent] {
+            let (d, l) = (r(i, Pinned), decide_alert(inp(i, Pinned)));
+            assert_eq!(
+                (d.level, d.hide_preview, d.demoted),
+                (l.level, true, l.demoted)
+            );
+            assert!(d.silent && !l.silent, "원격 핀만 무음");
+        }
+        // 미검증 = 종전대로 Badge(Normal은 강등 표시 없음).
+        assert_eq!(
+            (r(Normal, Unverified).level, r(Normal, Unverified).demoted),
+            (Badge, None)
+        );
+        assert_eq!(
+            (r(Urgent, Unverified).level, r(Urgent, Unverified).demoted),
+            (Badge, Some(SuppressReason::Remote))
+        );
     }
 
     #[test]
