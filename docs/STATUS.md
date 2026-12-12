@@ -3,7 +3,9 @@
 > **현황 한 장.** 시간 역순(최신이 맨 위). 같은 날 여러 건이면 "N차"로 쌓는다.
 > 상세는 [journal/](journal/)에만 쓰고 여기는 요약 + 링크. 기능 현황은 [MILESTONES](MILESTONES.md), 할 일은 [TODO](TODO.md).
 
-> **갱신: 2026-11-23 mac 4차** — 공개 뒤 게시 점검(코드 변경 없음): winget **#485821 MERGED**(beepd 1.1.0 게시 ✓) · choco 공개 피드 = 클라 0.9.0 · beepd 0.2.6 → 0.10.1 ×2 · beepd 1.1.0 **검수 중** → v0.10.2는 choco 미제출이 맞다 · PUB-1 = "choco 0.10.1 통과 확인 뒤 0.10.2 제출 · winget 0.10.2" · CI `8a77c59` ✓ · **걸려 있는 것** = PUB-1 · 설치본 업그레이드 확인 · Windows/Linux 실기. [journal](journal/2026-11-23.md) §4
+> **갱신: 2026-12-13 mac** — 사용자 보고 "Mac·Windows에서 수신 알림이 뜨지 않는다": 원인 2건 수정(미릴리스) = `c8c930a` mac 전면 앱 배너 누락(+ 권한·등록 결과 확인 · `[dump] notify_backend`) · `c868aab` 내 기기는 서버·공인 IP 경로여도 알림 강등 없음. **걸려 있는 것** = ① 새 빌드로 mac 전면 배너 육안 확인 ② Windows·Linux 실기(이 PC는 mac) ③ **NOTIFY-1 사용자 결정** — 남의 기기의 서버·인터넷 경로 알림(현재 Badge 고정) ④ 릴리스 여부. [journal](journal/2026-12-13.md)
+>
+> 직전 **2026-11-23 mac 4차** — 공개 뒤 게시 점검(코드 변경 없음): winget **#485821 MERGED**(beepd 1.1.0 게시 ✓) · choco 공개 피드 = 클라 0.9.0 · beepd 0.2.6 → 0.10.1 ×2 · beepd 1.1.0 **검수 중** → v0.10.2는 choco 미제출이 맞다 · PUB-1 = "choco 0.10.1 통과 확인 뒤 0.10.2 제출 · winget 0.10.2" · CI `8a77c59` ✓ · **걸려 있는 것** = PUB-1 · 설치본 업그레이드 확인 · Windows/Linux 실기. [journal](journal/2026-11-23.md) §4
 >
 > 직전 **2026-11-23 mac 3차** — ★**v0.10.2 공개 ✅**(태그 `47a3645` · release run 45039977937 전 12 job success · 자산 15 · brew 탭 `c0e4f40` · apt/dnf linux-repo 45040321411 ✓ · choco·winget = 스위치 false로 제외 → PUB-1) · 탑재 = 11-12~11-22 수정분(세션 견고성 · 차단 큐 잔여 · macOS App Nap·알림·기록 저장 · 표시 3건) · FSYNC-1 유지. **남은 것** = 설치본 업그레이드 확인 · Windows/Linux 실기(0-a는 mac) · choco 검수 뒤 0.10.2 제출. [journal](journal/2026-11-23.md) §3
 >

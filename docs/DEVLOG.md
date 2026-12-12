@@ -5,6 +5,10 @@
 
 ---
 
+## 2026-12-13
+
+- ★**(mac · main) 수신 알림이 뜨지 않는다(사용자 보고)** — 원인 2건 수정: `c8c930a` mac 전면 앱 배너(`willPresentNotification` 부재 → 창을 트레이로 숨긴 직후·Alarm이 통째로 누락) + 권한/등록 결과 확인·OS 거절 시 폴백·`[dump] notify_backend` · `c868aab` 내 기기는 서버·공인 IP 경로여도 강등 없음(종전 = 등급 무관 Badge) · 실측 = 시험 번들 `un auth=granted sent=2 failed=0` · **미확인** = 전면 배너 육안 · Windows/Linux 실기 · 사용자 환경이 서버 경로인지. [journal](journal/2026-12-13.md)
+
 ## 2026-11-23
 
 - **(mac · main) 공개 뒤 게시 점검** — winget #485821 **MERGED**(beepd 1.1.0) · choco 피드 = 클라 0.9.0 · beepd 0.2.6(0.10.1 ×2 · 1.1.0 검수 중) → v0.10.2 choco 미제출 유지 · PUB-1을 0.10.2 기준으로 개정 · CI `8a77c59` ✓. [journal](journal/2026-11-23.md) §4
