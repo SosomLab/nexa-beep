@@ -7,6 +7,7 @@
 
 ## 2026-12-13
 
+- ★**(mac · main) 원격 경로 알림 = 신뢰 기준(사용자 결정) + mac 설치본 반영** — `ee98612` 지문 대조 = 로컬과 동일 · 핀 = 내용 숨김 무음 토스트 · 미검증 = Badge(ADR-0010 §3-3 개정 · `AlertDecision::silent`) · `install-local.sh`로 mac 설치본 교체(md5 → cc9c6c92e0d9 · 신원·서버 그대로) · 남은 = 육안 확인 · Windows 반영 · Linux 실기. [journal](journal/2026-12-13.md) §5
 - ★**(mac · main) 수신 알림이 뜨지 않는다(사용자 보고)** — 원인 2건 수정: `c8c930a` mac 전면 앱 배너(`willPresentNotification` 부재 → 창을 트레이로 숨긴 직후·Alarm이 통째로 누락) + 권한/등록 결과 확인·OS 거절 시 폴백·`[dump] notify_backend` · `c868aab` 내 기기는 서버·공인 IP 경로여도 강등 없음(종전 = 등급 무관 Badge) · 실측 = 시험 번들 `un auth=granted sent=2 failed=0` · **미확인** = 전면 배너 육안 · Windows/Linux 실기 · 사용자 환경이 서버 경로인지. [journal](journal/2026-12-13.md)
 
 ## 2026-11-23
