@@ -405,12 +405,13 @@ mod imp {
         TARGETS.get_or_init(|| Mutex::new(HashMap::new()))
     }
 
-    /// `Notify` 힌트 — urgency(u8: 1 보통 · 2 critical) · suppress-sound · sound-name(데몬이 소리를 낸다 ·
-    /// libcanberra LGPL 회피) · desktop-entry(아이콘·앱 식별).
+    /// 진단 한 줄 — 세션 버스 연결 유무(데몬 유무는 `Notify` 호출이 실패로 알려 준다).
     pub(super) fn status() -> String {
         format!("dbus conn={}", if conn().is_some() { "yes" } else { "no" })
     }
 
+    /// `Notify` 힌트 — urgency(u8: 1 보통 · 2 critical) · suppress-sound · sound-name(데몬이 소리를 낸다 ·
+    /// libcanberra LGPL 회피) · desktop-entry(아이콘·앱 식별).
     pub(super) fn hints(silent: bool, urgent: bool) -> HashMap<&'static str, Value<'static>> {
         let mut h = HashMap::new();
         h.insert("urgency", Value::U8(if urgent { 2 } else { 1 }));
