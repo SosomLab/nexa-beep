@@ -2751,6 +2751,11 @@ fn unix_now_ms() -> u64 {
 /// 부팅 시퀀서(S4 · 순수) — `max(마지막 저장값 + 1, 현재 Unix ms)`부터. 따라잡기 열쇠
 /// `(기기, seq)`는 재시작을 넘어 단조여야 하는데 저장은 quiet 지연이라 크래시 뒤 몇 건을 잃을 수
 /// 있다 → 시각 하한이 재사용을 막는다(ms당 메시지 1건 미만이 전제 · 시계가 되돌아가면 저장값이 막는다).
+/// 알림 판정의 "원격 경로" 입력(순수) — 원격 세션이어도 **내 기기(형제)** 면 원격으로 치지 않는다.
+fn alert_remote(path: nbeep_core::PathClass, sibling: bool) -> bool {
+    path == nbeep_core::PathClass::Remote && !sibling
+}
+
 /// 발신 seq 영속의 예약 폭(CONF-FSYNC · 11-22) — [`seq_reserve_mark`].
 const SEQ_RESERVE: u64 = 256;
 
@@ -15371,7 +15376,10 @@ impl App {
         nbeep_core::AlertInput {
             importance,
             trust: self.effective_trust(peer),
-            remote: self.peer_path(peer) == nbeep_core::PathClass::Remote,
+            // ★ 내 기기(형제)는 원격 경로여도 강등하지 않는다(12-13) — 같은 사용자는 사람 판정이 전부 풀린다
+            //   (DR-29 · ADR-0015 §4 · 원격 인바운드 요청 대기·원격 고지 줄과 같은 결). 종전엔 서버(릴레이)·공인 IP로
+            //   이어진 내 기기끼리의 메시지가 등급 무관 Badge로 내려가 OS 알림이 한 번도 뜨지 않았다.
+            remote: alert_remote(self.peer_path(peer), self.siblings.contains(&peer)),
             fanout,
             urgent_in_window,
             normal_toast: self.settings.get("notify.normal_toast") == "on",
@@ -29377,6 +29385,32 @@ mod tests {
             None
         );
         assert_eq!(AppEvent::LinkChanged.inbound_content_peer(), None);
+    }
+
+    /// 서버·공인 IP로 이어진 내 기기의 일반 메시지는 토스트까지 간다(남의 기기는 종전대로 Badge).
+    #[test]
+    fn sibling_over_remote_path_still_toasts() {
+        use super::alert_remote;
+        use nbeep_core::{decide_alert, AlertInput, AlertLevel, Importance, PathClass, TrustLevel};
+        let inp = |remote| AlertInput {
+            importance: Importance::Normal,
+            trust: TrustLevel::FingerprintVerified,
+            remote,
+            fanout: false,
+            urgent_in_window: 0,
+            normal_toast: true,
+        };
+        assert!(!alert_remote(PathClass::Remote, true));
+        assert!(alert_remote(PathClass::Remote, false));
+        assert!(!alert_remote(PathClass::Local, false));
+        assert_eq!(
+            decide_alert(inp(alert_remote(PathClass::Remote, true))).level,
+            AlertLevel::Toast
+        );
+        assert_eq!(
+            decide_alert(inp(alert_remote(PathClass::Remote, false))).level,
+            AlertLevel::Badge
+        );
     }
 
     /// CONF-FSYNC — 저장된 상한 안의 발급은 저장을 부르지 않고, 넘으면 새 상한을 예약한다.
