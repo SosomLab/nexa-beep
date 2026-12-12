@@ -8977,6 +8977,11 @@ impl App {
         for (p, q) in &self.urgent_log {
             eprintln!("[dump] urgent24 {} n={}", p.short(), q.len());
         }
+        // 알림 백엔드 상태(12-13) — `[dump] notify_backend <상태 한 줄>`(mac 번들 = UN 권한·계수·OS 오류).
+        eprintln!(
+            "[dump] notify_backend {}",
+            nbeep_plat::notify::backend_status()
+        );
         // 서버 접속(11-22) — `[dump] server live=<bool> note=<설정 › 서버 상태 노트 원문>`. 서버 모드가 꺼져 있으면
         // 줄이 없다. 노트 = 화면에 보이는 문자열 그대로(접속됐으면 "· 서버 <버전>" 꼬리표 포함)라 표시 판정에 쓴다.
         if server_target(

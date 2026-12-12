@@ -50,6 +50,15 @@ pub fn init<F: Fn(Option<String>) + Send + Sync + 'static>(on_open: F) -> bool {
     imp::init(Box::new(on_open))
 }
 
+/// 알림 백엔드 상태 한 줄(진단 · dump용 · 내용 없음 — 횟수·상태만).
+///
+/// mac 번들 = `un auth=<pending|granted|denied|error> sent=N failed=N fallback=N err=<OS 오류 문구>` ·
+/// mac 비번들 = `osascript` · Linux = `dbus conn=<yes|no>` · Windows = `tray`(풍선은 트레이가 맡는다).
+#[must_use]
+pub fn backend_status() -> String {
+    imp::status()
+}
+
 /// UN 요청 identifier에서 대상 토큰을 파싱(형식 = `"{일련}|{토큰}"` · 토큰 없으면 None).
 /// 일련 접두는 identifier 고유성 몫이고, 토큰은 그대로 돌려준다(불투명).
 #[cfg(any(target_os = "macos", test))]
@@ -85,12 +94,12 @@ mod imp {
     use objc2::{declare_class, msg_send_id, mutability, ClassType, DeclaredClass};
     use objc2_foundation::{NSBundle, NSObjectProtocol, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
-        UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
-        UNUserNotificationCenterDelegate,
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+        UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+        UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+    use std::sync::{Mutex, OnceLock};
 
     /// 클릭 콜백(M3-8b — 알림 클릭 = 앱 열기 + 대상 대화). 응답 스레드 임의 = Send+Sync.
     static ON_OPEN: OnceLock<Box<dyn Fn(Option<String>) + Send + Sync>> = OnceLock::new();
@@ -98,6 +107,85 @@ mod imp {
     static UN_READY: AtomicBool = AtomicBool::new(false);
     /// 요청 식별자 일련(같은 id는 이전 알림을 교체한다 — 고유하게).
     static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    /// UN 권한 상태(12-13) — 종전엔 권한 요청 결과와 등록 오류를 **둘 다 버려서**, OS가 거절해도 앱은
+    /// "보냈다"고 믿었다(설치본에서 알림이 조용히 사라짐 · 사용자 보고 "수신 후 알림이 뜨지 않는다").
+    /// `PENDING` = 응답 전 · `GRANTED` = 허용 · `DENIED` = 사용자가 끔(오류 없음 — **존중한다 · 우회 금지**) ·
+    /// `REFUSED` = OS가 이 앱의 알림 자체를 못 받는다(오류 동반 — 무서명·애드혹 번들 등 · osascript 폴백).
+    const PENDING: u8 = 0;
+    const GRANTED: u8 = 1;
+    const DENIED: u8 = 2;
+    const REFUSED: u8 = 3;
+    static AUTH: AtomicU8 = AtomicU8::new(PENDING);
+    /// 진단 계수 — UN으로 넘긴 수 · UN이 오류로 돌려준 수 · osascript 폴백으로 낸 수.
+    static SENT: AtomicU64 = AtomicU64::new(0);
+    static FAILED: AtomicU64 = AtomicU64::new(0);
+    static FALLBACK: AtomicU64 = AtomicU64::new(0);
+    /// 마지막 OS 오류 문구(권한 요청·등록 — 내용 아님 · 진단용).
+    static LAST_ERR: Mutex<String> = Mutex::new(String::new());
+
+    /// OS 오류를 진단 문구로 남긴다(`도메인 코드 설명`).
+    ///
+    /// # Safety
+    /// `err`는 null이거나 살아 있는 `NSError`여야 한다(완료 블록 인자 그대로).
+    unsafe fn note_err(err: *mut objc2_foundation::NSError) {
+        // SAFETY: 호출 계약 — null 아니면 유효한 NSError.
+        if let Some(e) = unsafe { err.as_ref() } {
+            let msg = format!("{} {} {}", e.domain(), e.code(), e.localizedDescription());
+            if let Ok(mut g) = LAST_ERR.lock() {
+                *g = msg;
+            }
+        }
+    }
+
+    /// 권한 요청(부팅 1회 + 거절 상태에서의 재확인) — 결과를 `AUTH`에 적는다. 이미 결정된 뒤에는 묻지 않고
+    /// 현재 값을 곧바로 돌려주므로(프롬프트 없음) 사용자가 시스템 설정에서 켠 것을 재시작 없이 따라간다.
+    ///
+    /// # Safety
+    /// 번들 실행(UN 사용 가능)에서만 부른다.
+    unsafe fn request_auth() {
+        let opts = UNAuthorizationOptions::UNAuthorizationOptionAlert
+            | UNAuthorizationOptions::UNAuthorizationOptionSound;
+        let done = block2::StackBlock::new(
+            |granted: objc2::runtime::Bool, err: *mut objc2_foundation::NSError| {
+                let st = if granted.as_bool() {
+                    GRANTED
+                } else if err.is_null() {
+                    DENIED
+                } else {
+                    REFUSED
+                };
+                // SAFETY: 완료 블록 인자.
+                unsafe { note_err(err) };
+                AUTH.store(st, Ordering::Release);
+            },
+        );
+        // SAFETY: 호출 계약(번들) — 센터는 스레드 안전.
+        unsafe {
+            UNUserNotificationCenter::currentNotificationCenter()
+                .requestAuthorizationWithOptions_completionHandler(opts, &done);
+        }
+    }
+
+    pub(super) fn status() -> String {
+        if !UN_READY.load(Ordering::Acquire) {
+            return "osascript".to_string();
+        }
+        let auth = match AUTH.load(Ordering::Acquire) {
+            GRANTED => "granted",
+            DENIED => "denied",
+            REFUSED => "error",
+            _ => "pending",
+        };
+        let err = LAST_ERR.lock().map(|g| g.clone()).unwrap_or_default();
+        format!(
+            "un auth={auth} sent={} failed={} fallback={} err={}",
+            SENT.load(Ordering::Relaxed),
+            FAILED.load(Ordering::Relaxed),
+            FALLBACK.load(Ordering::Relaxed),
+            if err.is_empty() { "-" } else { &err }
+        )
+    }
 
     thread_local! {
         /// delegate 보유(center의 delegate는 비소유 참조 — 우리가 살려 둔다).
@@ -123,6 +211,24 @@ mod imp {
         unsafe impl NSObjectProtocol for NotifyDelegate {}
 
         unsafe impl UNUserNotificationCenterDelegate for NotifyDelegate {
+            // ★ 앱이 전면(active)이어도 배너를 띄운다(12-13) — 이 메서드가 없으면 macOS는 **전면 앱의 알림을
+            //   표시하지 않는다**. 우리 쪽 판정은 "키 창이 없을 때"(창을 닫아 트레이로 숨긴 직후 · 다른 앱을
+            //   누르기 전 = 앱은 여전히 전면) + Alarm(앞에 있어도)이라, 그 두 경우가 통째로 조용히 사라졌다
+            //   (사용자 보고 "수신 후 알림이 뜨지 않는다"). 띄울지 말지는 호출자(`notify_user`)가 이미 정했다.
+            #[method(userNotificationCenter:willPresentNotification:withCompletionHandler:)]
+            unsafe fn will_present(
+                &self,
+                _center: &UNUserNotificationCenter,
+                _notification: &UNNotification,
+                completion: &block2::Block<dyn Fn(UNNotificationPresentationOptions)>,
+            ) {
+                completion.call((UNNotificationPresentationOptions(
+                    UNNotificationPresentationOptions::UNNotificationPresentationOptionBanner.0
+                        | UNNotificationPresentationOptions::UNNotificationPresentationOptionList.0
+                        | UNNotificationPresentationOptions::UNNotificationPresentationOptionSound.0,
+                ),));
+            }
+
             #[method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)]
             unsafe fn did_receive(
                 &self,
@@ -158,12 +264,7 @@ mod imp {
             let del: Retained<NotifyDelegate> = msg_send_id![NotifyDelegate::alloc(), init];
             center.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(&*del)));
             DELEGATE.with(|d| *d.borrow_mut() = Some(del));
-            let opts = UNAuthorizationOptions::UNAuthorizationOptionAlert
-                | UNAuthorizationOptions::UNAuthorizationOptionSound;
-            let done = block2::StackBlock::new(
-                |_granted: objc2::runtime::Bool, _err: *mut objc2_foundation::NSError| {},
-            );
-            center.requestAuthorizationWithOptions_completionHandler(opts, &done);
+            request_auth();
         }
         UN_READY.store(true, Ordering::Release);
         true
@@ -171,6 +272,23 @@ mod imp {
 
     pub(super) fn notify(n: &Note<'_>) -> bool {
         if UN_READY.load(Ordering::Acquire) {
+            match AUTH.load(Ordering::Acquire) {
+                // 사용자가 시스템 설정에서 이 앱 알림을 껐다 — 다른 앱 이름(osascript)으로 우회하지 않는다.
+                // 다시 켰는지는 가볍게 재확인한다(프롬프트 없음 · 다음 알림부터 반영).
+                DENIED => {
+                    // SAFETY: UN_READY = 번들.
+                    unsafe { request_auth() };
+                    return false;
+                }
+                // OS가 이 앱의 알림을 받지 않는다(오류) — 폴백으로 낸다(표시만 · 클릭 왕복 없음).
+                REFUSED => {
+                    // SAFETY: UN_READY = 번들.
+                    unsafe { request_auth() };
+                    FALLBACK.fetch_add(1, Ordering::Relaxed);
+                    return osascript(n);
+                }
+                _ => {}
+            }
             // 정식 경로(번들) — 알림 소유가 우리 앱 · 클릭 = delegate → 앱 열기.
             // SAFETY: UN 센터는 스레드 안전 · 우리는 메인에서만 부른다.
             unsafe {
@@ -190,8 +308,30 @@ mod imp {
                     &content,
                     None, // 트리거 없음 = 즉시
                 );
+                // 등록 결과를 본다(12-13) — 오류면 계수·문구를 남기고 **이 건을 폴백으로 낸다**(권한 응답이 아직
+                // 안 온 첫 알림 · 일시 오류 모두 여기로 온다). 사용자가 끈 경우(DENIED)는 위에서 이미 걸러졌다.
+                let (title, body, silent) = (n.title.to_string(), n.body.to_string(), n.silent);
+                let done = block2::RcBlock::new(move |err: *mut objc2_foundation::NSError| {
+                    if err.is_null() {
+                        return;
+                    }
+                    FAILED.fetch_add(1, Ordering::Relaxed);
+                    // 완료 블록 인자(null 아님) — 바깥 unsafe 블록 안이다.
+                    note_err(err);
+                    if AUTH.load(Ordering::Acquire) != DENIED {
+                        FALLBACK.fetch_add(1, Ordering::Relaxed);
+                        let _ = osascript(&Note {
+                            title: &title,
+                            body: &body,
+                            silent,
+                            urgent: false,
+                            target: "",
+                        });
+                    }
+                });
+                SENT.fetch_add(1, Ordering::Relaxed);
                 UNUserNotificationCenter::currentNotificationCenter()
-                    .addNotificationRequest_withCompletionHandler(&req, None);
+                    .addNotificationRequest_withCompletionHandler(&req, Some(&done));
             }
             return true;
         }
@@ -267,6 +407,10 @@ mod imp {
 
     /// `Notify` 힌트 — urgency(u8: 1 보통 · 2 critical) · suppress-sound · sound-name(데몬이 소리를 낸다 ·
     /// libcanberra LGPL 회피) · desktop-entry(아이콘·앱 식별).
+    pub(super) fn status() -> String {
+        format!("dbus conn={}", if conn().is_some() { "yes" } else { "no" })
+    }
+
     pub(super) fn hints(silent: bool, urgent: bool) -> HashMap<&'static str, Value<'static>> {
         let mut h = HashMap::new();
         h.insert("urgency", Value::U8(if urgent { 2 } else { 1 }));
@@ -406,6 +550,10 @@ mod imp {
 
     pub(super) fn notify(_n: &Note<'_>) -> bool {
         false // Windows = 트레이 풍선 경로(tray::TrayHandle::notify) · 기타 OS = 없음
+    }
+
+    pub(super) fn status() -> String {
+        "tray".to_string()
     }
 }
 
