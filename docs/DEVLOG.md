@@ -7,6 +7,7 @@
 
 ## 2026-12-13
 
+- ★**(mac · main) v0.10.3 릴리스 진행 중(태그 전)** — CI `f51c8dd` 49004825027 ✓ · 게시 = 전 채널(choco 0.10.1·beepd 1.1.0 검수 통과 확인 · 열린 winget PR 0 → 스위치는 태그 직전) · 버전 0.10.3(미커밋) · 0-a = gate rc=0 · verify 진행 중. [journal](journal/2026-12-13.md) §7
 - **(mac · main) 마감 정리** — 코드 4커밋(`c8c930a`·`c868aab`·`59d1e8f`·`ee98612`) · CLAUDE.md 현 단계 12-13 기준 · CI `e606db4` ✓(이후 실행은 push 뒤 확인) · 남은 = NOTIFY-1(mac 육안 · Windows 반영·실기 · Linux 실기 · 릴리스 여부). [journal](journal/2026-12-13.md) §6
 - ★**(mac · main) 원격 경로 알림 = 신뢰 기준(사용자 결정) + mac 설치본 반영** — `ee98612` 지문 대조 = 로컬과 동일 · 핀 = 내용 숨김 무음 토스트 · 미검증 = Badge(ADR-0010 §3-3 개정 · `AlertDecision::silent`) · `install-local.sh`로 mac 설치본 교체(md5 → cc9c6c92e0d9 · 신원·서버 그대로) · 남은 = 육안 확인 · Windows 반영 · Linux 실기. [journal](journal/2026-12-13.md) §5
 - ★**(mac · main) 수신 알림이 뜨지 않는다(사용자 보고)** — 원인 2건 수정: `c8c930a` mac 전면 앱 배너(`willPresentNotification` 부재 → 창을 트레이로 숨긴 직후·Alarm이 통째로 누락) + 권한/등록 결과 확인·OS 거절 시 폴백·`[dump] notify_backend` · `c868aab` 내 기기는 서버·공인 IP 경로여도 강등 없음(종전 = 등급 무관 Badge) · 실측 = 시험 번들 `un auth=granted sent=2 failed=0` · **미확인** = 전면 배너 육안 · Windows/Linux 실기 · 사용자 환경이 서버 경로인지. [journal](journal/2026-12-13.md)
